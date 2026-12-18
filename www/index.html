@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>تحويل PDF إلى إكسل</title>
+  <style>
+    :root { --primary: #0f766e; --bg: #f1f5f9; --card: #ffffff; --border: #cbd5e1; --danger: #dc2626; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: #0f172a; padding-bottom: 40px; }
+    header { background: var(--primary); color: #fff; padding: 14px 16px; text-align: center; font-weight: 700; font-size: 18px; position: sticky; top: 0; z-index: 20; }
+    .container { padding: 12px; max-width: 1000px; margin: auto; }
+    .card { background: var(--card); border-radius: 12px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .file-box { border: 2px dashed var(--primary); border-radius: 10px; padding: 18px; text-align: center; background: #f0fdfa; cursor: pointer; }
+    .file-box input { display: none; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .opt { display: flex; align-items: center; gap: 6px; font-size: 13px; background: #f8fafc; padding: 8px; border-radius: 8px; border: 1px solid #e2e8f0; }
+    select, input[type="password"], input[type="text"] { width: 100%; padding: 9px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; margin-top: 6px; }
+    .btn { width: 100%; padding: 12px; border: none; border-radius: 10px; font-size: 15px; font-weight: 700; cursor: pointer; margin-top: 10px; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-export { background: #15803d; color: #fff; }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .status { font-size: 13px; margin-top: 8px; color: #334155; text-align: center; }
+    .table-wrap { overflow-x: auto; max-height: 55vh; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+    table { border-collapse: collapse; width: 100%; font-size: 12px; }
+    th, td { border: 1px solid #e2e8f0; padding: 6px 8px; min-width: 85px; white-space: nowrap; }
+    th { background: #f1f5f9; position: sticky; top: 0; z-index: 5; }
+    td[contenteditable="true"]:focus { outline: 2px solid var(--primary); background: #f0fdfa; }
+    .del-btn { background: var(--danger); color: #fff; border: none; border-radius: 4px; padding: 2px 6px; font-size: 11px; cursor: pointer; }
+    .tabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 8px; padding-bottom: 4px; }
+    .tab { padding: 6px 12px; border-radius: 20px; border: 1px solid var(--border); background: #fff; font-size: 12px; cursor: pointer; white-space: nowrap; }
+    .tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+<header>محوّل PDF إلى إكسل (عربي)</header>
+
+<div class="container">
+  <div class="card">
+    <label class="file-box">
+      <div id="fileName">اضغط لاختيار ملف PDF</div>
+      <input type="file" id="pdfInput" accept="application/pdf" />
+    </label>
+
+    <div style="margin-top:10px;">
+      <label style="font-size:13px;font-weight:700;">وضع المعالجة:</label>
+      <select id="modeSelect">
+        <option value="offline">أوفلاين (بدون إنترنت - للتقارير النصية)</option>
+        <option value="online">أونلاين AI (للملفات المصوّرة Scan أو المعقدة)</option>
+      </select>
+      <input type="password" id="apiKeyInput" class="hidden" placeholder="أدخل مفتاح Gemini API (يُحفظ في هاتفك فقط)" />
+    </div>
+
+    <div class="grid">
+      <label class="opt"><input type="checkbox" id="optClean" checked /> حذف الترويسات المكررة</label>
+      <label class="opt"><input type="checkbox" id="optMergeLines" checked /> دمج الأسطر المكسورة</label>
+      <label class="opt"><input type="checkbox" id="optNumbers" checked /> تحويل الأرقام لحسابية</label>
+      <label class="opt"><input type="checkbox" id="optReverse" /> عكس النص العربي</label>
+    </div>
+
+    <div style="margin-top:10px;">
+      <label style="font-size:13px;font-weight:700;">تنظيم ملف الإكسل:</label>
+      <select id="sheetMode">
+        <option value="single">دمج كل الصفحات في ورقة عمل واحدة</option>
+        <option value="multi">فصل كل صفحة في ورقة عمل مستقلة</option>
+      </select>
+    </div>
+
+    <button id="processBtn" class="btn btn-primary" disabled>استخراج ومعاينة الجدول</button>
+    <div id="status" class="status">جاري تهيئة المكتبات...</div>
+  </div>
+
+  <div id="previewCard" class="card hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="font-size:14px;">معاينة وتعديل البيانات (<span id="rowCount">0</span> صف)</strong>
+      <button id="addRowBtn" class="tab">+ صف</button>
+    </div>
+    <div id="pageTabs" class="tabs hidden"></div>
+    <div class="table-wrap"><table id="previewTable"></table></div>
+    <button id="exportBtn" class="btn btn-export">تصدير وحفظ ملف Excel (.xlsx)</button>
+  </div>
+</div>
+
+<script>
+let selectedFile = null;
+let pagesData = []; // Array of 2D arrays (one per page)
+let mergedData = []; // Single 2D array
+let activePageIdx = 0;
+
+function loadScript(localSrc, cdnSrc) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = localSrc;
+    s.onload = () => resolve('local');
+    s.onerror = () => {
+      const fb = document.createElement('script');
+      fb.src = cdnSrc;
+      fb.onload = () => resolve('cdn');
+      fb.onerror = reject;
+      document.head.appendChild(fb);
+    };
+    document.head.appendChild(s);
+  });
+}
+
+(async function init() {
+  try {
+    const pdfSrc = await loadScript('libs/pdf.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+    await loadScript('libs/xlsx.full.min.js', 'https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = pdfSrc === 'local'
+      ? 'libs/pdf.worker.min.js'
+      : 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    document.getElementById('status').textContent = 'جاهز للعمل (أوفلاين).';
+  } catch (e) {
+    document.getElementById('status').textContent = 'تعذر تحميل المكتبات. تأكد من الاتصال عند أول تشغيل.';
+  }
+  const savedKey = localStorage.getItem('gemini_api_key');
+  if (savedKey) document.getElementById('apiKeyInput').value = savedKey;
+})();
+
+document.getElementById('modeSelect').addEventListener('change', (e) => {
+  document.getElementById('apiKeyInput').classList.toggle('hidden', e.target.value !== 'online');
+});
+
+document.getElementById('sheetMode').addEventListener('change', () => {
+  if (pagesData.length) renderPreview();
+});
+
+document.getElementById('pdfInput').addEventListener('change', (e) => {
+  selectedFile = e.target.files[0];
+  if (selectedFile) {
+    document.getElementById('fileName').textContent = 'الملف: ' + selectedFile.name;
+    document.getElementById('processBtn').disabled = false;
+  }
+});
+
+function fixArabic(text, doReverse) {
+  let clean = text.normalize('NFKC').replace(/\s+/g, ' ').trim();
+  if (!doReverse) return clean;
+  // Reverse only Arabic character sequences, keep numbers/English intact
+  return clean.replace(/[\u0600-\u06FF\s]+/g, m => m.split('').reverse().join(''));
+}
+
+function parseCellNumber(val) {
+  if (typeof val !== 'string') return val;
+  const s = val.trim();
+  if (/^-?\d{1,3}(,\d{3})*(\.\d+)?$/.test(s) || /^-?\d+(\.\d+)?$/.test(s)) {
+    const n = Number(s.replace(/,/g, ''));
+    if (!isNaN(n)) return n;
+  }
+  return s;
+}
+
+async function extractPageOffline(page, doReverse) {
+  const content = await page.getTextContent();
+  const items = content.items
+    .filter(it => it.str && it.str.trim() !== '')
+    .map(it => ({
+      str: it.str,
+      x: it.transform[4],
+      y: it.transform[5],
+      w: it.width || 10
+    }));
+
+  // 1. Group into visual rows by Y coordinate
+  items.sort((a, b) => b.y - a.y || b.x - a.x);
+  const rawRows = [];
+  for (const it of items) {
+    let row = rawRows.find(r => Math.abs(r.y - it.y) <= 4.5);
+    if (!row) { row = { y: it.y, items: [] }; rawRows.push(row); }
+    row.items.push(it);
+  }
+
+  // 2. Merge adjacent words within same cell (Right-to-Left)
+  const cellRows = rawRows.map(r => {
+    r.items.sort((a, b) => b.x - a.x);
+    const cells = [];
+    for (const it of r.items) {
+      const prev = cells[cells.length - 1];
+      if (prev && (prev.xLeft - (it.x + it.w)) < 9) {
+        prev.text += ' ' + it.str;
+        prev.xLeft = Math.min(prev.xLeft, it.x);
+        prev.xRight = Math.max(prev.xRight, it.x + it.w);
+      } else {
+        cells.push({ text: it.str, xLeft: it.x, xRight: it.x + it.w });
+      }
+    }
+    return cells.map(c => ({
+      text: fixArabic(c.text, doReverse),
+      xCenter: (c.xLeft + c.xRight) / 2,
+      xLeft: c.xLeft,
+      xRight: c.xRight
+    }));
+  });
+
+  // 3. Build dynamic X-column buckets from dense rows (>= 4 cells)
+  const denseRows = cellRows.filter(r => r.length >= 4);
+  if (!denseRows.length) return cellRows.map(r => r.map(c => c.text));
+
+  const anchors = [];
+  for (const r of denseRows) {
+    for (const c of r) {
+      const found = anchors.find(a => Math.abs(a.center - c.xCenter) < 22 || (c.xLeft <= a.right && c.xRight >= a.left));
+      if (found) {
+        found.left = Math.min(found.left, c.xLeft);
+        found.right = Math.max(found.right, c.xRight);
+        found.center = (found.left + found.right) / 2;
+      } else {
+        anchors.push({ left: c.xLeft, right: c.xRight, center: c.xCenter });
+      }
+    }
+  }
+  anchors.sort((a, b) => b.center - a.center); // RTL order
+
+  // 4. Map each row onto the column grid
+  return cellRows.map(r => {
+    const out = new Array(anchors.length).fill('');
+    for (const c of r) {
+      let bestIdx = 0, minDist = Infinity;
+      anchors.forEach((a, idx) => {
+        const d = Math.abs(a.center - c.xCenter);
+        if (d < minDist) { minDist = d; bestIdx = idx; }
+      });
+      out[bestIdx] = out[bestIdx] ? (out[bestIdx] + ' ' + c.text) : c.text;
+    }
+    return out;
+  });
+}
+
+async function extractPageOnline(page, apiKey) {
+  const viewport = page.getViewport({ scale: 1.6 });
+  const canvas = document.createElement('canvas');
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  const base64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+
+  const prompt = 'استخرج الجدول الرئيسي في هذه الصورة بدقة كاملة باللغة العربية. تجاهل الترويسة العلوية للشركة والتذييل السفلي وأرقام الصفحات. أعد النتيجة كـ JSON Array ثنائي الأبعاد فقط بدون أي نص إضافي مثل: [["عمود1","عمود2"],["قيمة1","قيمة2"]]';
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: base64 } }] }],
+      generationConfig: { response_mime_type: 'application/json' }
+    })
+  });
+  const data = await res.json();
+  const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
+  return JSON.parse(txt);
+}
+
+function cleanTableRows(allPages, optClean, optMerge) {
+  let headerSignature = null;
+  const cleanedPages = allPages.map((rows, pIdx) => {
+    let out = [];
+    for (const r of rows) {
+      const nonEmpty = r.filter(c => c && c.trim() !== '');
+      const joined = nonEmpty.join(' ');
+      if (!nonEmpty.length) continue;
+
+      if (optClean) {
+        // Skip footers & page numbers
+        if (/^\d+\s*\/\s*\d+$/.test(joined) || /تاريخ التقرير|طبع بواسطة|TEL:|FAX/i.test(joined)) continue;
+        // Skip top metadata before the first multi-column table row
+        if (out.length === 0 && nonEmpty.length <= 2 && pIdx >= 0 && !/[\d.,]{4,}/.test(joined)) continue;
+        // Detect and deduplicate repeated table headers on subsequent pages
+        if (nonEmpty.length >= 4 && !/\d{2}\/\d{2}\/\d{4}/.test(joined) && !/\d+\.\d{2}/.test(joined)) {
+          if (!headerSignature) {
+            headerSignature = joined;
+          } else if (joined === headerSignature) {
+            continue;
+          }
+        }
+      }
+
+      // Merge wrapped continuation lines (e.g., split customer names)
+      if (optMerge && out.length > 0 && nonEmpty.length <= 2 && !/\d{2}\/\d{2}\/\d{4}/.test(joined) && !/\d+\.\d{2}/.test(joined)) {
+        const prev = out[out.length - 1];
+        r.forEach((val, idx) => {
+          if (val && val.trim()) {
+            prev[idx] = prev[idx] ? (prev[idx] + ' ' + val.trim()) : val.trim();
+          }
+        });
+        continue;
+      }
+      out.push([...r]);
+    }
+    return out;
+  });
+
+  // Merge cross-page split customer names when combining into single sheet
+  const merged = [];
+  cleanedPages.forEach(pRows => {
+    pRows.forEach(r => {
+      const nonEmpty = r.filter(c => c && c.trim() !== '');
+      const joined = nonEmpty.join(' ');
+      if (optMerge && merged.length > 0 && nonEmpty.length <= 2 && !/\d{2}\/\d{2}\/\d{4}/.test(joined) && !/\d+\.\d{2}/.test(joined)) {
+        const prev = merged[merged.length - 1];
+        r.forEach((val, idx) => {
+          if (val && val.trim()) prev[idx] = prev[idx] ? (prev[idx] + ' ' + val.trim()) : val.trim();
+        });
+      } else {
+        merged.push([...r]);
+      }
+    });
+  });
+
+  return { cleanedPages, merged };
+}
+
+document.getElementById('processBtn').addEventListener('click', async () => {
+  if (!selectedFile) return;
+  const mode = document.getElementById('modeSelect').value;
+  const apiKey = document.getElementById('apiKeyInput').value.trim();
+  if (mode === 'online') {
+    if (!apiKey) return alert('الرجاء إدخال مفتاح Gemini API أولاً');
+    localStorage.setItem('gemini_api_key', apiKey);
+  }
+
+  const status = document.getElementById('status');
+  status.textContent = 'جاري قراءة ملف PDF...';
+  document.getElementById('processBtn').disabled = true;
+
+  try {
+    const buf = await selectedFile.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    const rawPages = [];
+    const doReverse = document.getElementById('optReverse').checked;
+
+    for (let i = 1; i <= pdf.numPages; i++) {
+      status.textContent = `معالجة الصفحة ${i} من ${pdf.numPages}...`;
+      const page = await pdf.getPage(i);
+      const rows = mode === 'online'
+        ? await extractPageOnline(page, apiKey)
+        : await extractPageOffline(page, doReverse);
+      rawPages.push(rows);
+    }
+
+    const optClean = document.getElementById('optClean').checked;
+    const optMerge = document.getElementById('optMergeLines').checked;
+    const result = cleanTableRows(rawPages, optClean, optMerge);
+    pagesData = result.cleanedPages;
+    mergedData = result.merged;
+    activePageIdx = 0;
+
+    renderPreview();
+    document.getElementById('previewCard').classList.remove('hidden');
+    status.textContent = `تم الاستخراج بنجاح (${pdf.numPages} صفحة). يمكنك التعديل ثم التصدير.`;
+  } catch (err) {
+    status.textContent = 'حدث خطأ: ' + err.message;
+  } finally {
+    document.getElementById('processBtn').disabled = false;
+  }
+});
+
+function getCurrentDataRef() {
+  return document.getElementById('sheetMode').value === 'single' ? mergedData : (pagesData[activePageIdx] || []);
+}
+
+function renderPreview() {
+  const isMulti = document.getElementById('sheetMode').value === 'multi';
+  const tabs = document.getElementById('pageTabs');
+  tabs.classList.toggle('hidden', !isMulti);
+  if (isMulti) {
+    tabs.innerHTML = pagesData.map((_, i) =>
+      `<button class="tab ${i === activePageIdx ? 'active' : ''}" onclick="switchPage(${i})">صفحة ${i + 1}</button>`
+    ).join('');
+  }
+
+  const data = getCurrentDataRef();
+  document.getElementById('rowCount').textContent = data.length;
+  const tbl = document.getElementById('previewTable');
+  if (!data.length) { tbl.innerHTML = '<tr><td>لا توجد بيانات</td></tr>'; return; }
+
+  const maxCols = Math.max(...data.map(r => r.length));
+  let html = '<thead><tr><th>حذف</th>';
+  for (let c = 0; c < maxCols; c++) {
+    html += `<th>عمود ${c + 1} <button class="del-btn" onclick="deleteCol(${c})">×</button></th>`;
+  }
+  html += '</tr></thead><tbody>';
+
+  data.forEach((row, rIdx) => {
+    html += `<tr><td><button class="del-btn" onclick="deleteRow(${rIdx})">×</button></td>`;
+    for (let c = 0; c < maxCols; c++) {
+      const val = (row[c] ?? '').toString().replace(/</g, '&lt;');
+      html += `<td contenteditable="true" onblur="updateCell(${rIdx},${c},this.textContent)">${val}</td>`;
+    }
+    html += '</tr>';
+  });
+  html += '</tbody>';
+  tbl.innerHTML = html;
+}
+
+window.switchPage = (idx) => { activePageIdx = idx; renderPreview(); };
+window.updateCell = (r, c, val) => { getCurrentDataRef()[r][c] = val.trim(); };
+window.deleteRow = (r) => { getCurrentDataRef().splice(r, 1); renderPreview(); };
+window.deleteCol = (c) => { getCurrentDataRef().forEach(row => row.splice(c, 1)); renderPreview(); };
+document.getElementById('addRowBtn').addEventListener('click', () => {
+  const data = getCurrentDataRef();
+  const cols = data[0]?.length || 5;
+  data.push(new Array(cols).fill(''));
+  renderPreview();
+});
+
+function buildSheet(rows, convertNums) {
+  const processed = rows.map(r => r.map(v => convertNums ? parseCellNumber(v) : v));
+  const ws = XLSX.utils.aoa_to_sheet(processed);
+  ws['!views'] = [{ RTL: true }];
+  const colWidths = [];
+  processed.forEach(r => r.forEach((v, i) => {
+    const len = String(v ?? '').length;
+    colWidths[i] = Math.max(colWidths[i] || 10, Math.min(len + 4, 45));
+  }));
+  ws['!cols'] = colWidths.map(w => ({ wch: w }));
+  return ws;
+}
+
+document.getElementById('exportBtn').addEventListener('click', async () => {
+  const wb = XLSX.utils.book_new();
+  const convertNums = document.getElementById('optNumbers').checked;
+  const mode = document.getElementById('sheetMode').value;
+
+  if (mode === 'single') {
+    XLSX.utils.book_append_sheet(wb, buildSheet(mergedData, convertNums), 'البيانات');
+  } else {
+    pagesData.forEach((pRows, i) => {
+      if (pRows.length) XLSX.utils.book_append_sheet(wb, buildSheet(pRows, convertNums), `صفحة_${i + 1}`);
+    });
+  }
+
+  const outName = (selectedFile?.name.replace(/\.pdf$/i, '') || 'export') + '.xlsx';
+
+  // Native Android APK Export via Capacitor Share/Filesystem
+  if (window.Capacitor && window.Capacitor.isNativePlatform()) {
+    try {
+      const b64 = XLSX.write(wb, { bookType: 'xlsx', type: 'base64' });
+      const saved = await window.Capacitor.Plugins.Filesystem.writeFile({
+        path: outName,
+        data: b64,
+        directory: 'CACHE'
+      });
+      await window.Capacitor.Plugins.Share.share({
+        title: outName,
+        url: saved.uri,
+        dialogTitle: 'حفظ أو مشاركة ملف الإكسل'
+      });
+    } catch (e) {
+      alert('فشل الحفظ داخل التطبيق: ' + e.message);
+    }
+  } else {
+    XLSX.writeFile(wb, outName);
+  }
+});
+</script>
+</body>
+</html>
