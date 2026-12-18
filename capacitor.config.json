@@ -1,0 +1,8 @@
+{
+  "appId": "com.pdfexcel.arabic",
+  "appName": "PDF إلى إكسل",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": true
+  }
+}
